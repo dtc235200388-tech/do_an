@@ -46,10 +46,15 @@ export function TourCard({ tour }: { tour: TourListItem }) {
               <Clock className="w-3.5 h-3.5 text-sky-600" /> {tour.durationDays}N{tour.durationNights}Đ
             </span>
             <span className="inline-flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-sky-600" /> {formatDate(tour.nextDepartureDate)}
+              <Calendar className="w-3.5 h-3.5 text-sky-600" /> {tour.nextDepartureDate ? formatDate(tour.nextDepartureDate) : 'Chưa mở lịch'}
             </span>
             <span className="inline-flex items-center gap-1">
-              <Users className="w-3.5 h-3.5 text-emerald-600" /> Còn {tour.totalAvailableSeats} chỗ
+              <Users className="w-3.5 h-3.5 text-emerald-600" />{' '}
+              {tour.totalMaxSeats > 0
+                ? `Còn ${tour.totalAvailableSeats}/${tour.totalMaxSeats} chỗ`
+                : tour.departureCount === 0
+                  ? 'Chưa có lịch'
+                  : `Còn ${tour.totalAvailableSeats} chỗ`}
             </span>
           </div>
         </div>

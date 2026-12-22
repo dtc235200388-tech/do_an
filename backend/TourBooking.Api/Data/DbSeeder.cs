@@ -25,6 +25,42 @@ public class DbSeeder
         _logger = logger;
     }
 
+    public async Task EnsureAdminOnlyAsync(string email, string password, string fullName = "Nguyễn Quang Khải (Admin)")
+    {
+        var imgDir = Path.Combine(_env.ContentRootPath, "uploads", "images");
+        var pdfDir = Path.Combine(_env.ContentRootPath, "uploads", "itineraries");
+        Directory.CreateDirectory(imgDir);
+        Directory.CreateDirectory(pdfDir);
+
+        var normalizedEmail = email.Trim().ToLowerInvariant();
+        if (await _db.Users.AnyAsync(u => u.Role == "ADMIN"))
+        {
+            _logger.LogInformation("Admin account already exists in real database. Skipping seed.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            _logger.LogWarning("AdminSeed:Password is empty; skipping automatic admin creation.");
+            return;
+        }
+
+        _db.Users.Add(new User
+        {
+            FullName = fullName.Trim(),
+            Email = normalizedEmail,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password, workFactor: 10),
+            Phone = "0977051831",
+            Address = "Thái Nguyên, Việt Nam",
+            Role = "ADMIN",
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await _db.SaveChangesAsync();
+        _logger.LogInformation("Created real Admin account: {Email} (zero mock data).", normalizedEmail);
+    }
+
     public async Task SeedAsync()
     {
         var imgDir = Path.Combine(_env.ContentRootPath, "uploads", "images");

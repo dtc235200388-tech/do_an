@@ -130,6 +130,7 @@ builder.Services.AddCors(options =>
     options.AddPolicy("FrontendCors", policy =>
     {
         policy.WithOrigins(allowedOrigins)
+              .SetIsOriginAllowedToAllowWildcardSubdomains()
               .AllowAnyHeader()
               .AllowAnyMethod();
     });
@@ -197,14 +198,25 @@ var uploadsPath = Path.Combine(app.Environment.ContentRootPath, "uploads");
 Directory.CreateDirectory(Path.Combine(uploadsPath, "images"));
 Directory.CreateDirectory(Path.Combine(uploadsPath, "itineraries"));
 
-// Auto-create database & seed 50 users + 50 test files (PI 4.2)
+// Auto-create database & seed (full PI 4.2 sample data or clean real-data mode with Admin only)
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.EnsureCreatedAsync();
 
     var seeder = scope.ServiceProvider.GetRequiredService<DbSeeder>();
-    await seeder.SeedAsync();
+    var seedSampleData = builder.Configuration.GetValue<bool>("Database:SeedSampleData", true);
+    if (seedSampleData)
+    {
+        await seeder.SeedAsync();
+    }
+    else
+    {
+        var adminEmail = builder.Configuration["AdminSeed:Email"] ?? "admin@viettravel.vn";
+        var adminPassword = builder.Configuration["AdminSeed:Password"] ?? string.Empty;
+        var adminName = builder.Configuration["AdminSeed:FullName"] ?? "Nguyễn Quang Khải (Admin)";
+        await seeder.EnsureAdminOnlyAsync(adminEmail, adminPassword, adminName);
+    }
 }
 
 app.UseMiddleware<ExceptionAndSecurityMiddleware>();

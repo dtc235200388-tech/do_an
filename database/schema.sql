@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS tours (
   is_featured TINYINT(1) NOT NULL DEFAULT 0,
   status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT chk_tours_price_duration CHECK (base_price > 0 AND duration_days >= 1 AND duration_nights >= 0 AND duration_nights <= duration_days),
   CONSTRAINT fk_tours_destination FOREIGN KEY (destination_id) REFERENCES destinations(id)
 ) ENGINE=InnoDB;
 
@@ -85,7 +86,7 @@ CREATE TABLE IF NOT EXISTS departures (
   available_seats INT NOT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'OPEN',
   INDEX idx_departures_tour_date (tour_id, departure_date),
-  CONSTRAINT chk_departures_seats CHECK (available_seats >= 0 AND available_seats <= max_seats),
+  CONSTRAINT chk_departures_seats CHECK (price > 0 AND max_seats > 0 AND available_seats >= 0 AND available_seats <= max_seats AND return_date >= departure_date),
   CONSTRAINT fk_departures_tour FOREIGN KEY (tour_id) REFERENCES tours(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 

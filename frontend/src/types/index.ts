@@ -40,8 +40,11 @@ export interface TourListItem {
   isFeatured: boolean;
   status: string;
   nextDepartureDate?: string | null;
+  nextReturnDate?: string | null;
   minDeparturePrice?: number | null;
   totalAvailableSeats: number;
+  totalMaxSeats: number;
+  departureCount: number;
 }
 
 export interface TourImage {

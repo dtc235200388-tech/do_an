@@ -131,7 +131,13 @@ export function TourDetailPage() {
                 </a>
               )}
             </div>
-            <p className="text-sm text-slate-600 leading-relaxed">{tour.summary}</p>
+            <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">{tour.summary}</p>
+            {tour.highlights && (
+              <div className="p-4 rounded-xl bg-sky-50/70 border border-sky-100">
+                <div className="text-xs font-bold text-sky-800 uppercase tracking-wide mb-1">Điểm nổi bật</div>
+                <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">{tour.highlights}</p>
+              </div>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2 text-xs">
               <div className="p-3 rounded-xl bg-slate-50 flex items-center gap-2">
                 <Clock className="w-4 h-4 text-sky-600" />

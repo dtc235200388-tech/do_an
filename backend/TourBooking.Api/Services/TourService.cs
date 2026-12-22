@@ -159,6 +159,7 @@ public class TourService
             if (minPrice.HasValue && effectivePrice < minPrice.Value) continue;
             if (maxPrice.HasValue && effectivePrice > maxPrice.Value) continue;
 
+            var nextDep = openDeps.FirstOrDefault();
             var primaryImage = t.Images.OrderByDescending(i => i.IsPrimary).ThenBy(i => i.SortOrder).FirstOrDefault()?.ImageUrl;
             result.Add(new TourListItemDto(
                 t.Id,
@@ -179,9 +180,12 @@ public class TourService
                 t.ReviewCount,
                 t.IsFeatured,
                 t.Status,
-                openDeps.FirstOrDefault()?.DepartureDate,
+                nextDep?.DepartureDate,
+                nextDep?.ReturnDate,
                 openDeps.Any() ? openDeps.Min(d => d.Price) : t.BasePrice,
-                openDeps.Sum(d => d.AvailableSeats)
+                openDeps.Sum(d => d.AvailableSeats),
+                openDeps.Sum(d => d.MaxSeats),
+                t.Departures.Count(d => d.Status != "CANCELLED")
             ));
         }
 
@@ -254,6 +258,12 @@ public class TourService
 
     private async Task ValidateTourRequestAsync(TourUpsertRequest req, int? currentTourId)
     {
+        if (string.IsNullOrWhiteSpace(req.Code))
+            throw new ApiException(400, "Mã tour không được để trống.");
+
+        if (string.IsNullOrWhiteSpace(req.Title))
+            throw new ApiException(400, "Tên tour không được để trống.");
+
         if (!await _db.Destinations.AnyAsync(d => d.Id == req.DestinationId))
             throw new ApiException(400, "Điểm đến không tồn tại.");
 
@@ -265,11 +275,36 @@ public class TourService
         if (status != "ACTIVE" && status != "INACTIVE")
             throw new ApiException(400, "Trạng thái tour chỉ hỗ trợ ACTIVE hoặc INACTIVE.");
 
-        if (req.DurationNights > req.DurationDays)
-            throw new ApiException(400, "Số đêm không được lớn hơn số ngày.");
+        if (req.BasePrice <= 0)
+            throw new ApiException(400, "Giá cơ bản phải lớn hơn 0.");
 
-        if (req.Itineraries is not null && req.Itineraries.Any(i => string.IsNullOrWhiteSpace(i.Title) || string.IsNullOrWhiteSpace(i.Description) || i.DayNumber < 1))
-            throw new ApiException(400, "Mỗi ngày trong lịch trình cần có số ngày >= 1, tiêu đề và mô tả.");
+        if (req.DurationDays < 1 || req.DurationDays > 60)
+            throw new ApiException(400, "Số ngày phải nằm trong khoảng 1 - 60.");
+
+        if (req.DurationNights < 0 || req.DurationNights > req.DurationDays)
+            throw new ApiException(400, "Số đêm phải từ 0 trở lên và không được lớn hơn số ngày.");
+
+        if (req.Itineraries is not null)
+        {
+            if (req.Itineraries.Any(i => string.IsNullOrWhiteSpace(i.Title) || string.IsNullOrWhiteSpace(i.Description) || i.DayNumber < 1 || i.DayNumber > req.DurationDays))
+                throw new ApiException(400, $"Mỗi ngày trong lịch trình cần có số ngày trong khoảng 1 - {req.DurationDays}, tiêu đề và mô tả.");
+
+            var distinctDays = req.Itineraries.Select(i => i.DayNumber).Distinct().Count();
+            if (distinctDays != req.Itineraries.Count)
+                throw new ApiException(400, "Lịch trình có ngày bị trùng số thứ tự.");
+        }
+
+        if (currentTourId is null && req.InitialDeparture is not null)
+        {
+            ValidateDepartureValues(
+                req.InitialDeparture.DepartureDate,
+                req.InitialDeparture.ReturnDate,
+                req.InitialDeparture.Price,
+                req.InitialDeparture.MaxSeats,
+                req.InitialDeparture.AvailableSeats,
+                checkNotPast: true);
+            NormalizeDepartureStatus(req.InitialDeparture.Status);
+        }
     }
 
     public async Task<TourDetailDto> CreateTourAsync(TourUpsertRequest req)
@@ -313,6 +348,22 @@ public class TourService
                     Description = item.Description.Trim()
                 });
             }
+        }
+
+        if (req.InitialDeparture is not null)
+        {
+            var d = req.InitialDeparture;
+            var available = d.AvailableSeats ?? d.MaxSeats;
+            var depStatus = NormalizeDepartureStatus(d.Status);
+            tour.Departures.Add(new Departure
+            {
+                DepartureDate = d.DepartureDate.Date,
+                ReturnDate = d.ReturnDate.Date,
+                Price = d.Price,
+                MaxSeats = d.MaxSeats,
+                AvailableSeats = available,
+                Status = available == 0 && depStatus == "OPEN" ? "FULL" : depStatus
+            });
         }
 
         _db.Tours.Add(tour);
@@ -548,10 +599,31 @@ public class TourService
         return normalized == "FULL" ? "OPEN" : normalized; // FULL do hệ thống tự tính theo số chỗ
     }
 
-    private static void ValidateDepartureDates(DepartureUpsertRequest req)
+    private static void ValidateDepartureValues(
+        DateTime departureDate,
+        DateTime returnDate,
+        decimal price,
+        int maxSeats,
+        int? availableSeats,
+        bool checkNotPast)
     {
-        if (req.ReturnDate.Date < req.DepartureDate.Date)
-            throw new ApiException(400, "Ngày về phải lớn hơn hoặc bằng ngày khởi hành.");
+        if (departureDate == default || returnDate == default)
+            throw new ApiException(400, "Ngày khởi hành và ngày kết thúc không hợp lệ.");
+
+        if (returnDate.Date < departureDate.Date)
+            throw new ApiException(400, "Ngày kết thúc không được nhỏ hơn ngày khởi hành.");
+
+        if (checkNotPast && departureDate.Date < TimeHelper.VnToday)
+            throw new ApiException(400, "Không thể tạo lịch khởi hành trong quá khứ.");
+
+        if (price <= 0)
+            throw new ApiException(400, "Giá lịch khởi hành phải lớn hơn 0.");
+
+        if (maxSeats < 1 || maxSeats > 500)
+            throw new ApiException(400, "Tổng số chỗ phải từ 1 đến 500.");
+
+        if (availableSeats.HasValue && (availableSeats.Value < 0 || availableSeats.Value > maxSeats))
+            throw new ApiException(400, $"Số chỗ còn trống phải nằm trong khoảng từ 0 đến {maxSeats}.");
     }
 
     /// <summary>Tổng số chỗ đang bị giữ bởi các đơn còn hiệu lực của lịch khởi hành.</summary>
@@ -565,14 +637,9 @@ public class TourService
         if (!await _db.Tours.AnyAsync(t => t.Id == req.TourId))
             throw new ApiException(404, "Tour không tồn tại.");
 
-        ValidateDepartureDates(req);
-        if (req.DepartureDate.Date < TimeHelper.VnToday)
-            throw new ApiException(400, "Không thể tạo lịch khởi hành trong quá khứ.");
+        ValidateDepartureValues(req.DepartureDate, req.ReturnDate, req.Price, req.MaxSeats, req.AvailableSeats, checkNotPast: true);
 
         var available = req.AvailableSeats ?? req.MaxSeats;
-        if (available < 0 || available > req.MaxSeats)
-            throw new ApiException(400, "Số chỗ còn lại không hợp lệ.");
-
         var status = NormalizeDepartureStatus(req.Status);
         var dep = new Departure
         {
@@ -595,20 +662,25 @@ public class TourService
         var dep = await _db.Departures.FindAsync(id)
             ?? throw new ApiException(404, "Không tìm thấy lịch khởi hành.");
 
-        ValidateDepartureDates(req);
+        ValidateDepartureValues(req.DepartureDate, req.ReturnDate, req.Price, req.MaxSeats, req.AvailableSeats, checkNotPast: false);
         var status = NormalizeDepartureStatus(req.Status);
 
-        // Số chỗ còn lại luôn được tính lại từ số chỗ đã đặt để tránh overbooking hoặc "mất" chỗ khi đổi số chỗ tối đa
+        // Số chỗ còn lại luôn đối chiếu với số chỗ đã đặt để tránh overbooking hoặc mất chỗ
         var bookedSeats = await GetBookedSeatsAsync(id);
         if (req.MaxSeats < bookedSeats)
-            throw new ApiException(400, $"Lịch khởi hành đã có {bookedSeats} khách đặt, số chỗ tối đa không được nhỏ hơn {bookedSeats}.");
+            throw new ApiException(400, $"Lịch khởi hành đã có {bookedSeats} khách đặt, tổng số chỗ không được nhỏ hơn {bookedSeats}.");
 
         if (status == "CANCELLED" && bookedSeats > 0)
             throw new ApiException(400, "Lịch khởi hành đang có đơn đặt tour. Hãy hủy các đơn liên quan (để khách được hoàn tiền) trước khi hủy lịch, hoặc chọn CLOSED để ngừng nhận khách mới.");
 
-        var available = req.MaxSeats - bookedSeats;
-        if (req.AvailableSeats.HasValue && bookedSeats == 0)
-            available = Math.Clamp(req.AvailableSeats.Value, 0, req.MaxSeats);
+        var maxAllowedAvailable = req.MaxSeats - bookedSeats;
+        var available = maxAllowedAvailable;
+        if (req.AvailableSeats.HasValue)
+        {
+            if (req.AvailableSeats.Value > maxAllowedAvailable)
+                throw new ApiException(400, $"Lịch đã có {bookedSeats} chỗ được đặt, số chỗ còn trống tối đa chỉ có thể là {maxAllowedAvailable}.");
+            available = req.AvailableSeats.Value;
+        }
 
         dep.DepartureDate = req.DepartureDate.Date;
         dep.ReturnDate = req.ReturnDate.Date;

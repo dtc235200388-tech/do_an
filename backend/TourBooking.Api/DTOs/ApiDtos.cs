@@ -96,8 +96,11 @@ public record TourListItemDto(
     bool IsFeatured,
     string Status,
     DateTime? NextDepartureDate,
+    DateTime? NextReturnDate,
     decimal? MinDeparturePrice,
-    int TotalAvailableSeats
+    int TotalAvailableSeats,
+    int TotalMaxSeats,
+    int DepartureCount
 );
 
 public record TourImageDto(int Id, string ImageUrl, string? Caption, bool IsPrimary, int SortOrder);
@@ -157,13 +160,22 @@ public record TourItineraryInput(
     [Required, MaxLength(255)] string Title,
     [Required] string Description);
 
+public record InitialDepartureInput(
+    [Required] DateTime DepartureDate,
+    [Required] DateTime ReturnDate,
+    [Range(1, 1_000_000_000, ErrorMessage = "Giá lịch khởi hành phải lớn hơn 0.")] decimal Price,
+    [Range(1, 500, ErrorMessage = "Tổng số chỗ phải từ 1 đến 500.")] int MaxSeats,
+    int? AvailableSeats,
+    string? Status = "OPEN"
+);
+
 public record TourUpsertRequest(
     [Required] int DestinationId,
     [Required, MaxLength(40)] string Code,
     [Required, MaxLength(255)] string Title,
-    [Range(1, 60)] int DurationDays,
-    [Range(0, 60)] int DurationNights,
-    [Range(0, 1_000_000_000)] decimal BasePrice,
+    [Range(1, 60, ErrorMessage = "Số ngày phải từ 1 đến 60.")] int DurationDays,
+    [Range(0, 60, ErrorMessage = "Số đêm phải từ 0 đến 60.")] int DurationNights,
+    [Range(1, 1_000_000_000, ErrorMessage = "Giá cơ bản phải lớn hơn 0.")] decimal BasePrice,
     [MaxLength(120)] string? DepartureLocation,
     [MaxLength(120)] string? Transport,
     string? Summary,
@@ -174,15 +186,16 @@ public record TourUpsertRequest(
     string? ItineraryPdfUrl,
     bool IsFeatured,
     string? Status,
-    List<TourItineraryInput>? Itineraries
+    List<TourItineraryInput>? Itineraries,
+    InitialDepartureInput? InitialDeparture = null
 );
 
 public record DepartureUpsertRequest(
     [Required] int TourId,
     [Required] DateTime DepartureDate,
     [Required] DateTime ReturnDate,
-    [Range(0, double.MaxValue)] decimal Price,
-    [Range(1, 500)] int MaxSeats,
+    [Range(1, 1_000_000_000, ErrorMessage = "Giá lịch khởi hành phải lớn hơn 0.")] decimal Price,
+    [Range(1, 500, ErrorMessage = "Tổng số chỗ phải từ 1 đến 500.")] int MaxSeats,
     int? AvailableSeats,
     string? Status = "OPEN"
 );
