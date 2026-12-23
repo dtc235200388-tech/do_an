@@ -35,15 +35,13 @@ public class DbSeeder
         var normalizedEmail = email.Trim().ToLowerInvariant();
         if (await _db.Users.AnyAsync(u => u.Role == "ADMIN"))
         {
-            _logger.LogInformation("Admin account already exists in real database. Ensuring referenced files exist...");
-            await EnsureSampleFilesAsync(imgDir, pdfDir);
+            _logger.LogInformation("Admin account already exists in real database. Skipping seed.");
             return;
         }
 
         if (string.IsNullOrWhiteSpace(password))
         {
             _logger.LogWarning("AdminSeed:Password is empty; skipping automatic admin creation.");
-            await EnsureSampleFilesAsync(imgDir, pdfDir);
             return;
         }
 
@@ -60,7 +58,6 @@ public class DbSeeder
         });
 
         await _db.SaveChangesAsync();
-        await EnsureSampleFilesAsync(imgDir, pdfDir);
         _logger.LogInformation("Created real Admin account: {Email} (zero mock data).", normalizedEmail);
     }
 
